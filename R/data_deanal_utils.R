@@ -1688,6 +1688,7 @@ PerformLimma<-function(data, group, study = NULL){
     design <- model.matrix(~-1 + group);
   }else{
     study <- factor(study);
+    levels(study) <- paste0("s", seq_len(nlevels(study)));   # a study is named as its file is (E-GEOD-1.txt): not a name makeContrasts reads
     design <- model.matrix(~-1 + group + study);
   }
   fit <- lmFit(data, design);
