@@ -404,14 +404,14 @@ GetSigfeatures <-function(dataName="", res.nm="nm", p.lvl=0.05, fc.lvl=1, inx=1,
         phospho_labels[use] <- sym[use]
       }
     }
-    analSet$comp.features.symbols <- phospho_labels
+    analSet$comp.features.symbols <- .keyByRow(phospho_labels, rn_comp_res)
   } else if(is.null(gene.anot)){
     rn_comp_res <- rownames(dataSet$comp.res)
     dim(rn_comp_res) <- NULL
     rn_comp_res <- as.character(rn_comp_res)
-    analSet$comp.features.symbols <- rn_comp_res; # use the id provided
+    analSet$comp.features.symbols <- .keyByRow(rn_comp_res, rn_comp_res); # use the id provided
   }else{
-    analSet$comp.features.symbols <- gene.anot$symbol;
+    analSet$comp.features.symbols <- .keyByRow(gene.anot$symbol, rownames(dataSet$comp.res));
   }
   dataSet$cls.stat <- cls;
   dataSet$meta.stat <- meta.info;

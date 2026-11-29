@@ -224,9 +224,10 @@ GetMetaInfo <- function(dataName=""){
   return(metaNms);
 }
 
-GetExpressResultfeaturesymbols<-function(){
+GetExpressResultfeaturesymbols<-function(dataName=""){
   analSet <- readSet(analSet, "analSet");
-  return(analSet$comp.features.symbols);
+  # the labels of the rows comp.res has now, by id (.rowLabels): never the stored order, which a re-sort leaves behind
+  return(.rowLabels(analSet$comp.features.symbols, rownames(readDataset(dataName)$comp.res)));
 }
 
 # Display names for DE result table.
@@ -242,10 +243,7 @@ GetExpressResultDisplayNames <- function(dataName=""){
   labels <- ids
   analSet <- try(readSet(analSet, "analSet"), silent = TRUE)
   if (!inherits(analSet, "try-error") && !is.null(analSet$comp.features.symbols)) {
-    syms <- as.character(analSet$comp.features.symbols)
-    if (length(syms) == length(ids)) {
-      labels <- syms
-    }
+    labels <- .rowLabels(analSet$comp.features.symbols, ids)   # by row id: the stored order is not the rows' order after a re-sort
   }
 
   # Phospho display enhancement: swap UniProt prefix for gene symbol using
@@ -409,7 +407,7 @@ GetExpressResultMatrix <- function(dataName = "", inxt) {
     }
 
     ## comp.res is already ordered (sig first, then by p-value) from the DE analysis.
-    ## No re-sorting needed -- re-sorting would desync comp.res from comp.features.symbols.
+    ## (the labels are keyed by row id, .keyByRow / .rowLabels, so an order here cannot separate a row from its name)
 
     ## --- now extract the column(s) for the return value -------
     if (dataSet$de.method %in% c("limma", "deqms", "edger", "deseq2", "wtt", "msqrob2", "msstats")) {
