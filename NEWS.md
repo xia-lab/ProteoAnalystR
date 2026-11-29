@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Cross-study batch correction and direct merging
+- `PerformBatchCorrection()` gives ComBat the sample groups, so a difference between the groups is not removed as
+  batch when the groups are unevenly spread over the studies. When every study holds one group only (or every group
+  sits in one study) it is not run, and the reason is said. The corrected table is for plots and export.
+- The per-study differential analysis of the cross-study flow tests each study on the merged table before any
+  correction (`inmex.meta.orig.qs`), never on the ComBat-corrected one.
+- `PerformMetaMerge()` tests the merged table before any correction with the study as a term of the model
+  (`group + study`), and refuses with the reason when the study cannot be told from the groups.
+  `PerformLimma(data, group, study = NULL)` takes the study as an optional third argument. The message after
+  either step says what was done.
+
 ### PTM result names (output format change)
 - `DetectPTMOccupancy()` reports the relative modification fraction, not occupancy. It writes
   `ptm_rmf_results.csv`/`.qs` (was `ptm_occupancy_results`) with `RMF.Cond1`, `RMF.Cond2`, `Delta.RMF`,
