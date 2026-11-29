@@ -579,6 +579,20 @@ ReadPhosphoData <- function(fileName, metafileName, phosphoLocProb = 0, dataForm
   
   # Create a unique identifier for each site
   site_ids <- paste(protein_ids, residue_col, position_col, sep = "_")
+
+  # Keep the contaminant and reverse flags per site: the normalization page's "Remove contaminants (+)" and "Remove decoys"
+  # (ApplyMaxQuantPhosphoFiltering) read them from this file, and when nothing wrote it, CON__ sites stayed in the data.
+  flag_of <- function(col) if (col %in% colnames(dat)) tapply(!is.na(dat[[col]]) & dat[[col]] == "+", site_ids, any) else NULL
+  con <- flag_of("Potential contaminant"); rev <- flag_of("Reverse")
+  if (!is.null(con) || !is.null(rev)) {
+    ids <- unique(site_ids)
+    mq_meta <- data.frame(row.names = ids,
+                          Potential.contaminant = if (is.null(con)) "" else ifelse(con[ids], "+", ""),
+                          Reverse = if (is.null(rev)) "" else ifelse(rev[ids], "+", ""))
+    ov_qs_save(mq_meta, "maxquant_phospho_metadata.qs")
+  } else if (file.exists("maxquant_phospho_metadata.qs")) {
+    file.remove("maxquant_phospho_metadata.qs")
+  }
   
   # Prepare feature info BEFORE aggregation
   # Only select columns that actually exist in the file
