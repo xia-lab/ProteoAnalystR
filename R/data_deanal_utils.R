@@ -1762,16 +1762,10 @@ MultiCovariateRegression <- function(fileName,
   dataSet$rmidx <- NULL;
 
   # for embedded inside tools (ProteoAnalyst etc)
-  paramSet <- readSet(paramSet, "paramSet");
-  useMeta <- !is.null(paramSet$performedBatch) && isTRUE(paramSet$performedBatch);
   if(internal){
-    if(useMeta){
-    inmex.meta <- ov_qs_read("inmex_meta.qs");
-    }else{
-
-    inmex.meta <- ov_qs_read("inmex.meta.orig.qs");
-
-    }
+    # a study is tested on its own values, not on the table ComBat corrected: the groups in ComBat's model pull every study's
+    # group difference toward the common one, so the studies' p-values would depend on each other
+    inmex.meta <- ov_qs_read(if(file.exists("inmex.meta.orig.qs")) "inmex.meta.orig.qs" else "inmex_meta.qs");
     feature_table <- inmex.meta$data[, colnames(inmex.meta$data) %in% colnames(dataSet$data.norm)];
   }else{
     # Use covariate-adjusted data if available and useBatchCorrected=TRUE

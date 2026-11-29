@@ -368,9 +368,50 @@ PlotCochranQ <- function(imgNm){
     return (Qmean);
 }
 
+# How the sample groups sit in the batches (here, the studies): whether the comparison can be kept while a batch is removed.
+# The same reading as the Assistant's sample-sheet check (a batch that holds one group only; Cramer's V; the samples that share
+# a batch with another group), made on the samples that are not QCs. Returns
+#   kind      "none" (no groups to keep), "ok", "partial" (a batch holds one group only) or "confounded" (cannot be told apart)
+#   sentence  what was found, in one plain sentence ("" when ok or none)
+#   mod       the model ComBat is given, so the groups are not removed as batch
+.batch.group.reading <- function(group, batch){
+  group <- as.character(group); batch <- as.character(batch);
+  none <- list(kind = "none", sentence = "", mod = matrix(1, nrow = length(group), ncol = 1, dimnames = list(NULL, "(Intercept)")));
+  if (length(group) != length(batch) || length(group) < 4) return(none);
+  use <- !is.na(group) & !is.na(batch) & !grepl("QC", group);
+  g <- group[use]; b <- batch[use];
+  # a class with about as many levels as samples is a sample label, not a comparison
+  if (length(unique(g)) < 2 || length(unique(g)) > length(g) / 2 || length(unique(b)) < 2) return(none);
+  mod <- stats::model.matrix(~ factor(ifelse(is.na(group), "missing", group)));
+  tb <- table(b, g);
+  R <- nrow(tb); C <- ncol(tb); n <- sum(tb);
+  expected <- outer(rowSums(tb), colSums(tb)) / n;
+  v <- sqrt(max(0, sum((tb - expected)^2 / expected) / (n * (min(R, C) - 1))));
+  batch.one.group <- rowSums(tb > 0) == 1;          # a batch that holds one group only
+  group.one.batch <- colSums(tb > 0) == 1;          # a group that sits in one batch only
+  shared <- sapply(seq_len(C), function(k) sum(tb[rowSums(tb > 0) > 1, k]));   # samples of a group that share a batch with another group
+  say <- function(what, kind) list(kind = kind, mod = mod, sentence = what);
+  if (all(batch.one.group) || all(group.one.batch) || v >= 0.9)
+    return(say(paste0("The batches and the sample groups are tied together (Cramer's V ", sprintf("%.2f", v), "): ",
+                      if (all(batch.one.group)) "every batch holds one group only" else "every group sits in one batch only",
+                      ", so a correction cannot tell the batch from the groups and would remove the comparison with it."), "confounded"));
+  if (min(shared) < 2)
+    return(say(paste0("Only ", min(shared), " sample of group ", colnames(tb)[which.min(shared)],
+                      " shares a batch with another group, so the batch cannot be told from the groups."), "confounded"));
+  if (any(batch.one.group & rowSums(tb) >= 2))
+    return(say(paste0("Batch ", paste(rownames(tb)[batch.one.group & rowSums(tb) >= 2], collapse = ", "),
+                      " holds one group only, so the correction leans on the batches that hold both."), "partial"));
+  if (v >= 0.5)
+    return(say(paste0("The sample groups are unevenly spread over the batches (Cramer's V ", sprintf("%.2f", v),
+                      "), so the correction leans on the samples that share a batch with another group."), "partial"));
+  say("", "ok");
+}
+
 #' Perform Batch Correction
 #'
-#' This function performs batch correction using the ComBat method.
+#' This function performs batch correction using the ComBat method, with the sample groups in its model so a difference
+#' between the groups is not removed as batch. The corrected table is for plots and export; each study is tested on its own
+#' values. When every study holds one group only (or every group sits in one study) the correction is not run.
 #'
 #' @return A list of datasets after batch correction.
 #'
@@ -388,12 +429,22 @@ PlotCochranQ <- function(imgNm){
 PerformBatchCorrection <- function(){
     inmex.meta <- ov_qs_read("inmex_meta.qs")
 
+    # ComBat is given the sample groups, so a difference between the groups is not removed as batch; when every study holds
+    # one group only (or every group sits in one study) it cannot tell the study from the groups and is not run.
+    reading <- .batch.group.reading(inmex.meta$cls.lbl, inmex.meta$data.lbl)
+    msgSet <- readSet(msgSet, "msgSet")
+    if(reading$kind == "confounded"){
+        msgSet$current.msg <- paste("ComBat was not applied.", reading$sentence)
+        saveSet(msgSet, "msgSet")
+        return(invisible(0))
+    }
+
     bridge_in <- paste0(tempdir(), "/bridge_", paste0(sample(letters,6,replace=TRUE), collapse=""), "_in.qs")
     bridge_out <- sub("_in.qs", "_out.qs", bridge_in)
     ov_qs_save(list(
       data = inmex.meta$data,
       data.lbl = inmex.meta$data.lbl,
-      cls.lbl = inmex.meta$cls.lbl
+      mod = reading$mod
     ), bridge_in, preset = "fast")
     on.exit(unlink(c(bridge_in, bridge_out)), add = TRUE)
 
@@ -402,12 +453,7 @@ PerformBatchCorrection <- function(){
         setwd(wd)
         require(sva)
         input <- ov_qs_read(bridge_in)
-        dat <- input$data
-        data.lbl <- input$data.lbl
-        cls.lbl <- input$cls.lbl
-        pheno <- data.frame(cbind(cls.lbl, data.lbl))
-        modcombat <- model.matrix(~1, data = pheno)
-        result <- ComBat(dat = dat, batch = data.lbl, mod = modcombat,
+        result <- ComBat(dat = input$data, batch = input$data.lbl, mod = input$mod,
                          par.prior = TRUE, prior.plots = FALSE)
         ov_qs_save(result, bridge_out, preset = "fast")
       },
@@ -420,6 +466,10 @@ PerformBatchCorrection <- function(){
     inmex.meta$data <- corrected_data
     ov_qs_save(inmex.meta, "inmex_meta.qs")
     .finalizeBatchCorrection();
+    msgSet$current.msg <- paste0("ComBat was applied with the sample groups kept in the model. ", reading$sentence,
+        if(nzchar(reading$sentence)) " " else "",
+        "The corrected table is for plots and export; each study is tested on its own values.")
+    saveSet(msgSet, "msgSet")
     return(dataSets);
 }
 
