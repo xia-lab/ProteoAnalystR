@@ -282,11 +282,11 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
     #cal sampleNumbers
     meta.info <- paramSet$dataSet$meta.info;
     sampleCounts <- table(meta.info$Dataset)
-    sampleNumbers <- as.vector(sampleCounts)
-    sampleNumbers <- unname(sampleNumbers)
+    # the count of each study by its NAME, in the order of the columns of fc.mat (table() lists them alphabetically)
+    sampleNumbers <- unname(as.vector(sampleCounts[names(analSet$inmex.ind)]))
 
-    # Compute weighted average of fold change values
-    weightedAvgFC <- rowSums(fc.mat * sampleNumbers) / sum(sampleNumbers)
+    # Compute weighted average of fold change values: each study's column times its number of samples
+    weightedAvgFC <- rowSums(sweep(fc.mat, 2, sampleNumbers, "*")) / sum(sampleNumbers)
     
     # Convert to a data frame for easier handling and naming
     weightedAvgFC_df <- as.data.frame(weightedAvgFC)
