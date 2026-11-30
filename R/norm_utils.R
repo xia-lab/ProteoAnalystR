@@ -304,9 +304,14 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
   original_count <- nrow(data)
   result <- NULL
   stats <- NULL
+  # A format arrives with its variant ("fragpipe-lfq", "maxquant-peptide", "diann-matrix", "diann-report"), and the page picks each family's settings by
+  # the family. Compared on the full name, no variant matched, so the settings were never applied: a FragPipe LFQ table kept the 647 proteins below
+  # probability 0.99 and the 20 with fewer than 2 peptides that its settings remove.
+  fam <- sub("-.*$", "", tolower(dataFormat))
+  unit <- if (grepl("peptide", tolower(dataFormat))) "peptides" else "proteins"
 
   # Apply format-specific filtering based on dataFormat
-  if (tolower(dataFormat) == "maxquant") {
+  if (fam == "maxquant") {
     removeContaminants <- if ("removeContaminants" %in% names(formatOpts)) {
       isTRUE(as.logical(formatOpts$removeContaminants))
     } else { FALSE }
@@ -347,7 +352,7 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
       }
     }
 
-  } else if (tolower(dataFormat) == "diann") {
+  } else if (fam == "diann") {
     qvalueFilter <- if ("qvalueFilter" %in% names(formatOpts)) {
       isTRUE(as.logical(formatOpts$qvalueFilter))
     } else { FALSE }
@@ -365,7 +370,7 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
     data <- result$data
     stats <- result$stats
 
-  } else if (tolower(dataFormat) == "fragpipe") {
+  } else if (fam == "fragpipe") {
     removeContaminants <- if ("removeContaminants" %in% names(formatOpts)) {
       isTRUE(as.logical(formatOpts$removeContaminants))
     } else { FALSE }
@@ -382,7 +387,7 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
     data <- result$data
     stats <- result$stats
 
-  } else if (tolower(dataFormat) == "spectronaut") {
+  } else if (fam == "spectronaut") {
     removeContaminants <- if ("removeContaminants" %in% names(formatOpts)) {
       isTRUE(as.logical(formatOpts$removeContaminants))
     } else { FALSE }
@@ -406,10 +411,10 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
 
   # Create detailed pre-filtering message similar to phospho module
   if (!is.null(stats)) {
-    msg_parts <- c(sprintf("Format-specific filtering (%s): Starting with %d proteins.", dataFormat, stats$n_total))
+    msg_parts <- c(sprintf("Format-specific filtering (%s): Starting with %d %s.", dataFormat, original_count, unit))
 
     # Add format-specific filter messages
-    if (tolower(dataFormat) == "maxquant") {
+    if (fam == "maxquant") {
       if (stats$n_contaminants > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d contaminants.", stats$n_contaminants))
       }
@@ -422,7 +427,7 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
       if (stats$n_min_peptides > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d proteins with insufficient peptides.", stats$n_min_peptides))
       }
-    } else if (tolower(dataFormat) == "diann") {
+    } else if (fam == "diann") {
       if (stats$n_qvalue > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d proteins with Q-value >= 0.01.", stats$n_qvalue))
       }
@@ -432,7 +437,7 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
       if (stats$n_min_peptides > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d proteins with insufficient peptide evidence.", stats$n_min_peptides))
       }
-    } else if (tolower(dataFormat) == "fragpipe") {
+    } else if (fam == "fragpipe") {
       if (stats$n_contaminants > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d contaminants.", stats$n_contaminants))
       }
@@ -442,7 +447,7 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
       if (stats$n_min_peptides > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d proteins with insufficient peptides.", stats$n_min_peptides))
       }
-    } else if (tolower(dataFormat) == "spectronaut") {
+    } else if (fam == "spectronaut") {
       if (stats$n_contaminants > 0) {
         msg_parts <- c(msg_parts, sprintf("Removed %d contaminants.", stats$n_contaminants))
       }
@@ -454,7 +459,8 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
       }
     }
 
-    msg_parts <- c(msg_parts, sprintf("Remaining: %d proteins.", stats$n_final))
+    if (isTRUE(stats$records_skipped)) msg_parts <- c(msg_parts, "The format's protein records do not name this table's rows, so its filters were not applied.")
+    msg_parts <- c(msg_parts, sprintf("Remaining: %d %s.", filtered_count, unit))
     prefilter_msg <- paste(msg_parts, collapse = " ")
     msgSet$prefilter.msg <- prefilter_msg
   } else {
@@ -2452,6 +2458,7 @@ ApplyMaxQuantFiltering <- function(data, removeContaminants = TRUE, removeDecoys
   }
 
   mq_meta <- ov_qs_read("maxquant_metadata.qs")
+  if (!.paMetaDescribes(data, mq_meta$Protein.IDs)) return(.paMetaSkip("MaxQuant", data, stats))
 
   # Filter contaminants
   if (removeContaminants && "Potential.contaminant" %in% names(mq_meta)) {
@@ -2557,6 +2564,7 @@ ApplyDiannFiltering <- function(data, qvalueFilter = TRUE, pepFilter = FALSE, pe
   }
 
   diann_meta <- ov_qs_read("diann_metadata.qs")
+  if (!.paMetaDescribes(data, diann_meta$Protein.IDs)) return(.paMetaSkip("DIA-NN", data, stats))
 
   # Filter by Q-value
   if (qvalueFilter && ("Q.Value" %in% names(diann_meta) || "PG.Qvalue" %in% names(diann_meta))) {
@@ -2641,6 +2649,7 @@ ApplyFragpipeFiltering <- function(data, removeContaminants = TRUE, minProb = 0.
   }
 
   fp_meta <- ov_qs_read("fragpipe_metadata.qs")
+  if (!.paMetaDescribes(data, fp_meta$Protein)) return(.paMetaSkip("FragPipe", data, stats))
 
   # Filter contaminants
   if (removeContaminants && "Is.Contaminant" %in% names(fp_meta)) {
@@ -2694,6 +2703,22 @@ ApplyFragpipeFiltering <- function(data, removeContaminants = TRUE, minProb = 0.
   return(list(data = data, stats = stats))
 }
 
+# The format's own records describe this table only when they name its rows. Each filter keeps a row by looking it up there, so records that name other rows
+# (a peptide table's, or another upload's left in the folder) would remove every row: they are not applied, and the message says so.
+.paMetaDescribes <- function(data, ids) {
+  n <- nrow(data)
+  n > 0 && sum(rownames(data) %in% as.character(ids)) >= 0.5 * n
+}
+
+.paMetaSkip <- function(tag, data, stats) {
+  msgSet <- readSet(msgSet, "msgSet")
+  msgSet$current.msg <- c(msgSet$current.msg, paste0("[", tag, " Filter] The format's protein records do not name this table's rows - skipping format-specific filtering"))
+  saveSet(msgSet, "msgSet")
+  stats$n_final <- nrow(data)
+  stats$records_skipped <- TRUE
+  list(data = data, stats = stats)
+}
+
 #' Apply Spectronaut-specific filtering
 #' @param data Data matrix to filter
 #' @param removeContaminants Remove contaminant proteins
@@ -2724,6 +2749,7 @@ ApplySpectronautFiltering <- function(data, removeContaminants = TRUE, qvalueFil
   }
 
   spec_meta <- ov_qs_read("spectronaut_metadata.qs")
+  if (!.paMetaDescribes(data, spec_meta$PG.ProteinGroups)) return(.paMetaSkip("Spectronaut", data, stats))
 
   # Filter contaminants (look for common contaminant markers)
   if (removeContaminants && "PG.IsContaminant" %in% names(spec_meta)) {
