@@ -466,8 +466,11 @@ ApplyFormatSpecificFiltering <- function(dataName, dataFormat, formatOpts = list
                              " (", original_count, " \u2192 ", filtered_count, ")")
       msgSet$prefilter.msg <- prefilter_msg
     } else {
-      prefilter_msg <- paste0("Pre-filtering (", dataFormat, "): No proteins removed (",
-                             original_count, " proteins passed all filters)")
+      # No filter of this format ran at this step (none is defined for it here, or its readers already applied theirs): nothing was
+      # tested, so nothing "passed all filters". That wording sat beside "3,100 passed the missing-value filter, 2,634 tested" in the
+      # report of a FragPipe LFQ table, as if 4843 proteins had passed the filters that kept 2,634.
+      prefilter_msg <- paste0("Pre-filtering (", dataFormat, "): no format-specific filter applies at this step; all ",
+                             original_count, " proteins go on to the missing-value filter.")
       msgSet$prefilter.msg <- prefilter_msg
     }
   }

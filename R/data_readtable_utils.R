@@ -470,8 +470,12 @@ ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneD
   minVal <- min(finite_vals, na.rm=TRUE);
   na.inx <- is.na(int.mat);
 
-  # Store original missing value count BEFORE imputation for later reporting
-  original.missing.count <- sum(na.inx);
+  # Store original missing value count BEFORE imputation for later reporting. A zero is a missing value unless the person said a zero is
+  # a value (the session's zero rule, pa.zeros.missing): the MaxQuant, DIA-NN and FragPipe peptide readers turn zeros into NA before
+  # this line, the FragPipe protein reader keeps them as zeros for the imputation step to read the same way, so they are counted here
+  # too. Counting NA alone put "Total missing percentage: 0.00%" on the data check of a FragPipe LFQ table with 47.8% of its values
+  # missing. Only the count: the values are left as they are.
+  original.missing.count <- .paMissingCount(int.mat);
   paramSet$original.missing.count <- original.missing.count;
   saveSet(paramSet, "paramSet");
 
@@ -4119,6 +4123,14 @@ SetPhosphoOptions <- function(format = "diann_report", ptm = "phospho", locProb 
     prot.map = prot.map,
     aggregation = "sum of transition/isotope areas per precursor and run"
   )
+}
+
+## The values of a table that the analysis reads as missing: NA, and a zero of a table of intensities unless the person said a zero is a value
+## (pa.zeros.missing, the rule the readers and the imputation step apply). A table with negative values holds ratios or centred logs, where a
+## zero is a value (the floor below reads it the same way).
+.paMissingCount <- function(m) {
+  zeros <- isTRUE(getOption("pa.zeros.missing", TRUE)) && !any(m < 0, na.rm = TRUE)
+  sum(is.na(m)) + if (zeros) sum(m == 0, na.rm = TRUE) else 0L
 }
 
 # THE LOAD-TIME FLOOR FOR MISSING VALUES: half the smallest value, which means "below detection" only for POSITIVE intensities.
