@@ -20,7 +20,6 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
 
   inx <- 1
   #print("Prepare volcano anal");
-  limit_fc <- T; #whether limit to -10 to 10 fc
   if(anal.type == "metadata"){
     if(paramSet$selDataNm == "meta_default"){
        if(is.null(paramSet$fc.thresh)){
@@ -39,7 +38,6 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
       data <- as.matrix(analSet$inmex.ind[paramSet$selDataNm][[1]])
       p.value <- data[, "Pval"]
     }
-    limit_fc <-F;
   }else{
     dataSet <- readDataset(dataName);
     data <- as.matrix(dataSet$comp.res);
@@ -104,12 +102,8 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
   
   # create a named matrix of sig vars for display
   fc.log <- data[, inx];
-  if(limit_fc){
-    hit.maxPos <- (which(fc.log> 10) )
-    hit.maxNeg <- (which(fc.log< -10) )
-    fc.log[hit.maxPos] <- 10;
-    fc.log[hit.maxNeg] <- -10;
-  }
+  # The fold changes are kept as the test computed them: volcano.csv, the significant table and the
+  # interactive view hold the real values (a cap at +/-10 stored -10 for a protein that fell 13.6-fold).
   #fc.all <- res$fc.all;
   
   if(fcthresh != 0){
