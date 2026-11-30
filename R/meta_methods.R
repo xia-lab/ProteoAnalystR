@@ -1032,6 +1032,10 @@ DoMetaSigUpdate <- function(BHth=0.05,fc.val=0){
     analSet$meta.mat.all <- meta.mat.all;
     analSet$meta.mat <- meta.mat;
 
+    # the meta set (the overlap with the studies, the Meta_sig column of meta_sig_features_<method>.csv) is the proteins that pass the thresholds just set
+    res <- SetupMetaStats(BHth, paramSet, analSet);
+    analSet <- res[[2]];
+
     if(paramSet$meta.method == "metap"){
         paramSet$metap.bhth <- BHth;
         paramSet$metap.fc <- fc.val;
