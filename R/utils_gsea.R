@@ -488,6 +488,8 @@ my.compute.ranked.vec <- function(data, opt, inx = 1){
   }else{
     if(opt %in% c("mwt", "s2n", "wcx", "stu")){
       matr <- as.matrix(data$data.norm)
+      # cls is stored without the samples left out of the comparison (rmidx), so the columns drop them too
+      if (length(data$rmidx) > 0) matr <- matr[, -data$rmidx, drop = FALSE]
     }else{
       matr <- as.matrix(data$comp.res);
     }
