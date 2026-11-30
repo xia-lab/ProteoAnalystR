@@ -423,7 +423,7 @@ GetSigfeatures <-function(dataName="", res.nm="nm", p.lvl=0.05, fc.lvl=1, inx=1,
   gene <- as.character(gene)
   #msg("[GetSigfeatures] DEBUG: gene extracted: class=", class(gene), " length=", length(gene))
   
-  logFC <- unname(logfc.mat[,1]);
+  logFC <- unname(logfc.mat[rownames(resTable), 1]);   # by name: logfc.mat still holds the rows the fold-change cut removed
   geneList <- paste(gene, logFC, collapse="\n");
   up <- nrow(resTable[which(logfc.mat[, paramSet$selectedFactorInx] > fc.lvl), , drop = FALSE])
   down <- nrow(resTable[which(logfc.mat[, paramSet$selectedFactorInx] < -fc.lvl), , drop = FALSE])
