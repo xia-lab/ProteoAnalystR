@@ -321,9 +321,12 @@ convert.uniprot.to.symbols <- function(uniprot.ids, org) {
       topn <- ifelse(nrow(res.mat) > 20, 20, nrow(res.mat));
       res.mat <- res.mat[1:topn,,drop=FALSE];
       hits.query <- hits.query[1:topn];
+      fdr.listed <- as.numeric(res.mat[, "FDR"]);
     }else{
       res.mat <- res.mat[imp.inx,,drop=FALSE];
       hits.query <- hits.query[imp.inx];
+      # the adjusted p-value of every set of the listing, kept before the cap below: enr.mat.qs holds what the page shows, and a figure that says how many sets pass reads this
+      fdr.listed <- as.numeric(res.mat[, "FDR"]);
       if(sum(imp.inx) > 120){
         # now, clean up result, synchronize with hit.query
         res.mat <- res.mat[1:120,,drop=FALSE];
@@ -348,7 +351,8 @@ convert.uniprot.to.symbols <- function(uniprot.ids, org) {
 
   # msg("[EnrichAnalysis] Saving enr.mat.qs to: ", getwd())
   # msg("[EnrichAnalysis] res.mat dimensions: ", nrow(res.mat), " x ", ncol(res.mat))
-  ov_qs_save(res.mat, "enr.mat.qs");
+  res.saved <- res.mat; attr(res.saved, "fdr.listed") <- fdr.listed;   # the matrix is the page's sets; the attribute is the whole listing's FDRs (WfPlotOraBubble says how many pass from it)
+  ov_qs_save(res.saved, "enr.mat.qs");
 
   # Verify file was written
   if (file.exists("enr.mat.qs")) {
