@@ -58,6 +58,17 @@ test_that("quantitative duplicate rows use the selected sample-wise aggregator",
                            paramSet = list(numOfLists = 1), msgSet = list())[[1]]
   expect_equal(unname(out["P1", ]), c(3, 5))
   expect_equal(unname(out["P2", ]), c(10, 20))
+
+  # rows with NA survive a duplicate merge; an all-NA cell stays NA for every rule
+  mat <- matrix(c(1, NA, 3, NA, NA, 4, 10, 20), nrow = 4, byrow = TRUE,
+                dimnames = list(c("P1", "P1", "P2", "P3"), c("S1", "S2")))
+  for (opt in c("mean", "median", "max", "sum")) {
+    out <- remove_duplicates(mat, opt, quiet = TRUE,
+                             paramSet = list(numOfLists = 1), msgSet = list())[[1]]
+    expect_equal(rownames(out), c("P1", "P2", "P3"))
+    expect_equal(unname(out["P1", ]), c(if (opt == "sum") 4 else if (opt == "max") 3 else 2, NA))
+    expect_equal(unname(out["P2", ]), c(NA, 4))
+  }
 })
 
 test_that("phosphosite representative uses statistic magnitude, not sign", {
