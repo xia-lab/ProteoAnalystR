@@ -91,15 +91,11 @@ RemoveDuplicates <- function(data, lvlOpt, quiet=T, paramSet, msgSet){
     agg.data <- as.data.frame(data);
     agg.data$row_id <- all.nms;
 
-    if(lvlOpt == "mean"){
-      agg.result <- aggregate(. ~ row_id, data=agg.data, FUN=mean, na.rm=T);
-    }else if(lvlOpt == "median"){
-      agg.result <- aggregate(. ~ row_id, data=agg.data, FUN=median, na.rm=T);
-    }else if(lvlOpt == "max"){
-      agg.result <- aggregate(. ~ row_id, data=agg.data, FUN=max, na.rm=T);
-    }else{ # sum
-      agg.result <- aggregate(. ~ row_id, data=agg.data, FUN=sum, na.rm=T);
-    }
+    fun <- switch(lvlOpt, mean = mean, median = median, max = max, sum);
+    # na.pass: the formula default (na.omit) would drop every row with any NA, duplicated or not;
+    # an all-NA cell stays NA instead of becoming NaN/-Inf/0
+    agg.result <- aggregate(. ~ row_id, data=agg.data, na.action=na.pass,
+                            FUN=function(x) if(all(is.na(x))) NA_real_ else fun(x, na.rm=T));
 
     # Convert to matrix and restore structure
     rownames(agg.result) <- agg.result$row_id;
