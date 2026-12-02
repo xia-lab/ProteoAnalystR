@@ -422,6 +422,7 @@ ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneD
   msgSet <- readSet(msgSet, "msgSet");
   paramSet <- readSet(paramSet, "paramSet");
   paramSet$data.format <- if (!is.null(dataSet$format)) dataSet$format else "text";
+  paramSet$has.lod <- !is.null(dataSet$lod);
   paramSet$isMetaContain <- metaContain
   paramSet$oneDataAnalType <- oneDataAnalType;
   
@@ -1110,14 +1111,58 @@ ReadMetaData <- function(metafilename){
   if(is.null(datOrig)){
     return(NULL);
   }
+  lim <- .splitDetectionLimits(datOrig);
+  datOrig <- lim$dat;
   dat1 <- .to.numeric.mat(datOrig);
+  lod <- NULL;
+  if (!is.null(lim$lod)) {
+    lod <- lim$lod;
+    rownames(lod) <- rownames(dat1);
+    dat1 <- .clampToLimits(dat1, lod);
+  }
   list(
     name= basename(dataName),
     data_orig = datOrig,
     data=dat1,
+    lod = lod,
     type="count", # to be updated later
     format = "text"
   );
+}
+
+# Optional per-feature detection limits in a generic table (affinity panels: nELISA, Olink,
+# SomaScan, Luminex, ELISA): columns LLOD (or LOD, LLOQ) and ULOD (or ULOQ), in the units of the
+# data. They are taken out of the sample columns; a missing limit is -Inf / Inf.
+.splitDetectionLimits <- function(dat) {
+  lo <- grep("^(LLOD|LOD|LLOQ)$", colnames(dat), ignore.case = TRUE)[1]
+  hi <- grep("^(ULOD|ULOQ)$", colnames(dat), ignore.case = TRUE)[1]
+  if (is.na(lo) && is.na(hi)) return(list(dat = dat, lod = NULL))
+  feat <- !grepl("^#", dat[, 1])
+  num <- function(i, absent) {
+    v <- if (is.na(i)) rep(NA_real_, sum(feat)) else suppressWarnings(as.numeric(dat[feat, i]))
+    v[is.na(v)] <- absent
+    v
+  }
+  lod <- cbind(LLOD = num(lo, -Inf), ULOD = num(hi, Inf))
+  list(dat = dat[, -na.omit(c(lo, hi)), drop = FALSE], lod = lod)
+}
+
+# A value beyond a limit is not a measurement: pin it to the limit (what vendors export), so
+# the imputation step can find it again as censored after normalization moves it.
+.clampToLimits <- function(mat, lod) {
+  L <- matrix(lod[, "LLOD"], nrow(mat), ncol(mat))
+  U <- matrix(lod[, "ULOD"], nrow(mat), ncol(mat))
+  low <- which(mat <= L * (1 + sign(L) * 1e-9))   # tolerance: limits x dilution rarely match to the last bit
+  mat[low] <- L[low]
+  high <- which(mat >= U * (1 - sign(U) * 1e-9))
+  mat[high] <- U[high]
+  mat
+}
+
+#' Whether the uploaded table carried detection limits (LLOD/ULOD columns): 1 or 0
+#' @export
+HasDetectionLimits <- function() {
+  as.integer(isTRUE(readSet(paramSet, "paramSet")$has.lod))
 }
 .readMaxQuantProteinGroups <- function(filePath, opts = list(quantType = "lfq", removeContaminants = TRUE, removeDecoys = TRUE, removeOnlyBySite = FALSE, minPeptides = NA)) {
   

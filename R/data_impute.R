@@ -27,7 +27,7 @@ ImputeMissingVar <- function(dataName="", method="min", min.obs.per.group=2, inp
   paramSet <- readSet(paramSet, "paramSet");
   if (is.null(inputScale)) inputScale <- paramSet$input.scale
   is.ratio <- isTRUE(as.character(inputScale)[1] %in% c("log_ratio", "ratio"))
-  if (is.ratio && method %in% c("min", "colmin", "mindet", "minprob", "qrilc")) {
+  if (is.ratio && method %in% c("min", "colmin", "mindet", "minprob", "qrilc", "lod")) {
     AddErrMsg(paste0("The values are ratios to a reference, so a missing value is not below a detection limit and '", method,
                      "' (a left-censored, limit-of-detection imputation) is not used. Leave missing values (none: limma fits each protein ",
                      "on the samples it was measured in), or impute them by kNN (knn_var) or SVD (svdImpute)."))
@@ -39,6 +39,15 @@ ImputeMissingVar <- function(dataName="", method="min", min.obs.per.group=2, inp
     msgSet$current.msg <- c(msgSet$current.msg, "No normalized data available for imputation.");
     saveSet(msgSet, "msgSet");
     return(0);
+  }
+
+  # Detection limits (LLOD/ULOD columns): find the cells pinned on a limit before anything else
+  # touches them. A cell below the LLOD counts as not detected for the detection filter below.
+  if (identical(method, "lod")) {
+    cens <- .censoredCells(dataSet$lod, int.mat);
+    if (is.character(cens)) { AddErrMsg(cens); return(0); }
+    lim.mat <- int.mat;
+    int.mat[cens$low] <- NA;
   }
 
   # Advisory: after MSstats TMP+MBimpute summarization, censored values were
@@ -106,7 +115,7 @@ ImputeMissingVar <- function(dataName="", method="min", min.obs.per.group=2, inp
         current.msg <- c(current.msg, paste0(
           "Kept ", sum(one.group), " protein(s) measured in at least ", 100 - mp,
           "% of the samples of one group and absent or nearly absent from another; ",
-          if (method %in% c("min", "colmin", "minprob", "qrilc")) "their missing values are imputed as below the detection limit."
+          if (method %in% c("min", "colmin", "minprob", "qrilc", "lod")) "their missing values are imputed as below the detection limit."
           else paste0("their missing values are imputed by '", method, "'.")))
       n.drop <- sum(!keep)
       if (n.drop > 0 && sum(keep) > 0) {
@@ -133,6 +142,16 @@ ImputeMissingVar <- function(dataName="", method="min", min.obs.per.group=2, inp
     new.mat <- int.mat;
     current.msg <- c(current.msg, if (is.ratio) "Missing values left as they are: limma fits each protein on the samples it was measured in."
                                   else "Protein-level imputation skipped ('none'); missing values retained.");
+  }else if(method=="lod"){
+    r <- rownames(int.mat);
+    grp <- as.character(dataSet$meta.info[colnames(int.mat), 1]);
+    res <- .imputeCensoredTobit(int.mat, lim.mat[r, , drop = FALSE], cens$low[r, , drop = FALSE], cens$high[r, , drop = FALSE], grp);
+    new.mat <- res$mat;
+    current.msg <- c(current.msg, paste0(
+      sum(cens$low[r, ]), " values at or below the LLOD and ", sum(cens$high[r, ]), " at or above the ULOD were imputed as their ",
+      "expected value beyond the limit, from a censored (Tobit) normal fit per protein",
+      if (res$n.fallback > 0) paste0("; ", res$n.fallback, " protein(s) with fewer than 3 values inside the limits used LLOD/sqrt(2) and the ULOD instead") else "",
+      if (any(is.na(new.mat))) paste0("; ", sum(is.na(new.mat)), " value(s) missing for other reasons remain missing") else "", "."));
   }else if(method=="exclude"){
     # OPTIMIZED: Use rowSums instead of apply for 60-100x speedup
     good.inx<-rowSums(is.na(int.mat))==0
@@ -305,6 +324,60 @@ ImputeMissingVar <- function(dataName="", method="min", min.obs.per.group=2, inp
   dataSet$data.norm <- data.missed
 
   RegisterData(dataSet);
+}
+
+# Cells of the normalized matrix whose uploaded value sat on its LLOD / ULOD (the reader pins values
+# beyond a limit to it), or an error message.
+.censoredCells <- function(lod, mat) {
+  if (is.null(lod)) return("Imputation from detection limits needs LLOD and/or ULOD columns in the uploaded table.")
+  if (max(mat, na.rm = TRUE) > 100)
+    return("Imputation from detection limits fits a normal model to log values: choose a log2 transformation on this page first.")
+  raw <- ov_qs_read(if (file.exists("orig.data.anot.qs")) "orig.data.anot.qs" else "data.anot.qs")
+  raw <- raw[match(rownames(mat), rownames(raw)), match(colnames(mat), colnames(raw)), drop = FALSE]
+  i <- match(rownames(mat), rownames(lod))
+  L <- matrix(lod[i, "LLOD"], nrow(mat), ncol(mat))
+  U <- matrix(lod[i, "ULOD"], nrow(mat), ncol(mat))
+  low <- raw <= L * (1 + sign(L) * 1e-9)
+  high <- raw >= U * (1 - sign(U) * 1e-9)
+  low[is.na(low)] <- FALSE
+  high[is.na(high)] <- FALSE
+  dimnames(low) <- dimnames(high) <- dimnames(mat)
+  list(low = low, high = high)
+}
+
+# Two-sided censored imputation. Per protein, a normal fit that treats values below the LLOD and
+# above the ULOD as censored (Tobit; by group when every group has 2+ values inside the limits);
+# each censored cell gets its expected value beyond the limit, a cell missing for another reason
+# the fitted mean. lim holds each censored cell's limit on the scale of mat.
+.imputeCensoredTobit <- function(mat, lim, low, high, grp = NULL) {
+  mills <- function(z) exp(dnorm(z, log = TRUE) - pnorm(z, log.p = TRUE))   # phi(z)/Phi(z), stable in the tail
+  n.fallback <- 0L
+  for (i in which(rowSums(low | high | is.na(mat)) > 0)) {
+    y <- mat[i, ]; L <- lim[i, ]; lo <- low[i, ]; hi <- high[i, ]
+    obs <- !is.na(y) & !lo & !hi
+    ok <- obs | lo | hi
+    d <- data.frame(l = ifelse(lo, NA, ifelse(hi, L, y)), r = ifelse(hi, NA, ifelse(lo, L, y)),
+                    g = if (is.null(grp)) "all" else factor(grp))
+    by.grp <- nlevels(factor(d$g)) > 1 && all(tapply(obs, d$g, sum) >= 2)
+    fit <- if (sum(obs) >= 3) tryCatch(
+      survival::survreg(if (by.grp) survival::Surv(l, r, type = "interval2") ~ g else survival::Surv(l, r, type = "interval2") ~ 1,
+                        data = d[ok, ], dist = "gaussian"),
+      error = function(e) NULL, warning = function(w) NULL)   # a warning here is a diverged fit
+    mu <- if (is.null(fit)) NA else predict(fit, newdata = d)
+    s <- if (is.null(fit)) NA else fit$scale
+    if (all(is.finite(mu)) && is.finite(s) && s > 0) {
+      a <- (L - mu) / s
+      y[lo] <- (mu - s * mills(a))[lo]
+      y[hi] <- (mu + s * mills(-a))[hi]
+      y[!ok] <- mu[!ok]
+    } else {
+      n.fallback <- n.fallback + 1L
+      y[lo] <- L[lo] - 0.5   # LLOD/sqrt(2) on the log2 scale
+      y[hi] <- L[hi]
+    }
+    mat[i, ] <- y
+  }
+  list(mat = mat, n.fallback = n.fallback)
 }
 
 # Proteomics: MSstats-based imputation + summarization

@@ -156,6 +156,14 @@ PerformDataAnnotInternal <- function(dataSet, dataName=NULL, org="hsa", dataType
         res <- RemoveDuplicates(data.anot, lvlOpt, quiet=F, paramSet, msgSet);
         data.anot <- res[[1]];
         msgSet <- res[[2]];
+        if (!is.null(dataSet$lod)) {
+          # Limits follow the rows and are merged like the values, so a merged row whose
+          # assays all sat on their limit still sits on the merged limit.
+          lod <- if (identical(rownames(dataSet$lod), rownames(data.proc))) dataSet$lod else dataSet$lod[rownames(data.proc), , drop = FALSE];
+          lod <- lod[hit.inx, , drop = FALSE];
+          rownames(lod) <- matched.uniprot;
+          dataSet$lod <- RemoveDuplicates(lod, lvlOpt, quiet=T, paramSet, msgSet)[[1]];
+        }
         dataSet$id.current <- "uniprot";
         # data.idType must describe the IDs now in use, not the upload format.
         # The rows are UniProt accessions from here on; dataSet$id.orig keeps the
