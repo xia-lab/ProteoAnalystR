@@ -210,7 +210,7 @@
     SumNorm    = "Normalization to constant sum",
     MedianNorm = "Normalization to sample median",
     ProbNorm   = "Probabilistic Quotient Normalization (PQN)",
-    SpecNorm   = "Reference-feature (specific) normalization",
+    SpecNorm   = "Sample-specific factors (division by a per-sample value)",
     sn)
   imp <- as.character(.pa_g(paramSet, "impute.opt", "not run"))
   imp.readable <- switch(imp,
@@ -218,6 +218,7 @@
     mindet    = "MinDet (imputeLCMD)",
     minprob   = "MinProb (imputeLCMD)",
     qrilc     = "QRILC left-censored (imputeLCMD)",
+    lod       = "Detection limits: censored (Tobit) normal fit per protein; values beyond the LLOD/ULOD replaced by their expected value",
     mean      = "Feature mean replacement",
     median    = "Feature median replacement",
     colmin    = "Feature minimum replacement",
@@ -234,7 +235,11 @@
   norm <- c("== Normalization ==",
     .pa_line("Normalization / transform", norm.readable),
     .pa_line("Sample-wise normalization", sn.readable),
-    .pa_line("Protein/feature-level missing-value imputation", imp.readable))
+    .pa_line("Protein/feature-level missing-value imputation", imp.readable),
+    if (!is.null(paramSet$tech.rep)) .pa_line("Technical replicates", paste("averaged by", paramSet$tech.rep)),
+    if (!is.null(paramSet$qc.batch)) .pa_line("Batch effect",
+      paste(paste(paramSet$qc.batch, collapse = ", "), "removed from the QC plots with limma::removeBatchEffect;",
+            "the data tested are not corrected (see Covariates under Differential Expression)")))
 
   c(filt, "", norm)
 }
@@ -335,6 +340,7 @@
         !is.na(.pa_g(dataSet, "de.fallback.reason", NA_character_)))
       .pa_line("Fallback reason", .pa_g(dataSet, "de.fallback.reason")),
     .pa_line("Comparison", comparison),
+    .pa_line("Covariates", if (length(dataSet$de.adj)) paste(dataSet$de.adj, collapse = ", ") else "none"),
     .pa_line("Number of features tested", n.tested),
     .pa_line("Significance", sig.line),
     .pa_line("Fold-change threshold (log2)", fc),

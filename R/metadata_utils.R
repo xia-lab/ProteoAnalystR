@@ -222,6 +222,8 @@ ResetMetaTab <- function(dataName=""){
     dataSet <- paramSet$dataSet;
   }
   dataSet$meta.info <- dataSet$metaOrig;
+  dataSet$meta.info.runs <- dataSet$tech.rep <- NULL;   # data.norm holds the runs again
+  ps <- readSet(paramSet, "paramSet"); ps$tech.rep <- NULL; saveSet(ps, "paramSet");
   dataSet$disc.inx <- dataSet$disc.inx.orig;
   dataSet$cont.inx <- dataSet$cont.inx.orig;
   RegisterData(dataSet);

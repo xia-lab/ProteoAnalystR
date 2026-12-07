@@ -58,3 +58,14 @@ test_that("too few values inside the limits falls back to LLOD/sqrt(2) and the U
   expect_equal(res$n.fallback, 1L)
   expect_equal(res$mat[1, ], c(4.5, 4.5, 8, 8, 6))
 })
+
+test_that("sample-specific factors divide by a metadata column's values, matched on the sample names", {
+  e <- .src("misc_utils.R", "norm_utils.R")
+  dat <- matrix(c(10, 20, 30, 40, 100, 200, 300, 400), nrow = 2, byrow = TRUE,
+                dimnames = list(c("P1", "P2"), c("A_T1", "A_T2", "B_T1", "B_T2")))
+  # metadata columns are factors; "Sample" here is the biological sample shared by technical replicates
+  meta <- data.frame(Sample = factor(c("A", "A", "B", "B")), TotalProtein = factor(c("2.5", "2.5", "10", "10")),
+                     row.names = colnames(dat))
+  out <- e$SampleNorm_Specific(dat, list(meta.info = meta), "TotalProtein")$data
+  expect_equal(unname(out[1, ]), c(4, 8, 3, 4))
+})

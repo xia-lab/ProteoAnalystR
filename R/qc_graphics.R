@@ -10,32 +10,121 @@ require("Cairo")
 
 PlotDataBox <- function(fileName, boxplotName, dpi, format){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, boxplotName);
   qc.boxplot(as.matrix(dataSet$data.norm), boxplotName, dpi, format, F, meta = dataSet$meta.info);
   return("NA");
 }
 
 PlotQcOverview <- function(fileName, imgNm, dpi, format){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   qc.overview.patchwork(as.matrix(dataSet$data.norm), imgNm, dpi, format, meta = dataSet$meta.info);
   return("NA");
 }
 
 PlotDataMA <- function(fileName, imgNm, dpi, format, sampleIndex=1){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   qc.maplot(as.matrix(dataSet$data.norm), imgNm, dpi, format, F, meta = dataSet$meta.info, sampleIndex = sampleIndex, mode="single");
   return("NA");
 }
 
 PlotDataMAInteractive <- function(fileName, imgNm){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   qc.maplot.json(as.matrix(dataSet$data.norm), imgNm, meta = dataSet$meta.info);
   return("NA");
 }
 
 PlotDataMAOverview <- function(fileName, imgNm, dpi, format){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   qc.maplot(as.matrix(dataSet$data.norm), imgNm, dpi, format, F, meta = dataSet$meta.info, mode="overview");
   return("NA");
+}
+
+# Metadata effects removed from the plots of the normalized data, for display only: the DE reads data.norm and keeps
+# these terms in its own model (testing data corrected beforehand would overstate its confidence)
+SetQcBatchView <- function(dataName, metas) {
+  dataSet <- readDataset(dataName);
+  msgSet <- readSet(msgSet, "msgSet");
+  metas <- setdiff(metas, c("NA", ""));
+  dataSet$qc.batch <- if (length(metas)) metas else NULL;
+  un <- NULL;
+  if (is.null(dataSet$qc.batch)) {
+    msgSet$current.msg <- "The QC plots show the normalized data as is.";
+  } else {
+    res <- tryCatch(.qc.remove.metas(dataSet), error = function(e) conditionMessage(e));
+    if (is.character(res)) {
+      msgSet$current.msg <- res;
+      saveSet(msgSet, "msgSet");
+      return(0);
+    }
+    msgSet$current.msg <- paste0("The QC plots show the data with ", paste(metas, collapse = ", "),
+      " removed, keeping the differences between the ", colnames(dataSet$meta.info)[1], " groups. ",
+      "The differential analysis tests the normalized data with these as covariates.");
+    un <- attr(res, "unadjusted");
+    if (length(un)) msgSet$current.msg <- paste0(msgSet$current.msg, " ", length(un), " sample(s) have no ",
+      paste(metas, collapse = " or "), " value and are shown as they are; the differential analysis leaves them out: ",
+      paste(head(un, 10), collapse = ", "), if (length(un) > 10) ", ...", ".");
+  }
+  saveSet(msgSet, "msgSet");
+  paramSet <- readSet(paramSet, "paramSet");
+  paramSet$qc.batch <- dataSet$qc.batch;   # for the report: its QC figures are these plots
+  saveSet(paramSet, "paramSet");
+  res <- RegisterData(dataSet);
+  return(if (length(un)) 2 else res);   # 2: applied, with samples left as they are
+}
+
+# limma::removeBatchEffect with the first metadata column (the plots' groups) protected; discrete terms enter as
+# sum-to-zero contrasts, continuous ones centered, as removeBatchEffect itself does
+.qc.remove.metas <- function(dataSet) {
+  x <- as.matrix(dataSet$data.norm);
+  meta <- dataSet$meta.info;
+  if (!all(colnames(x) %in% rownames(meta))) stop("The metadata does not list every sample.");
+  meta <- meta[colnames(x), , drop = FALSE];
+  grp <- colnames(meta)[1];
+  if (grp %in% dataSet$qc.batch) stop(grp, " holds the groups the plots compare; it cannot also be removed.");
+  absent <- setdiff(dataSet$qc.batch, colnames(meta));
+  if (length(absent)) stop(absent[1], " is not in the metadata.");
+  # a sample missing a value is shown as it is and the effects are estimated from the others, as the DE leaves it out
+  ok <- Reduce(`&`, lapply(meta[dataSet$qc.batch], function(col) !is.na(col) & !as.character(col) %in% c("", "NA")));
+  all.meta <- meta;
+  meta <- meta[ok, , drop = FALSE];
+  if (nlevels(factor(meta[[grp]])) < 2) stop("Too few samples have ", paste(dataSet$qc.batch, collapse = ", "),
+                                             " recorded: those that do are not in two ", grp, " groups.");
+  X <- do.call(cbind, lapply(dataSet$qc.batch, function(v) {
+    col <- meta[[v]];
+    if (isTRUE(unname(dataSet$cont.inx)[match(v, colnames(meta))])) {
+      return(matrix(as.numeric(as.character(col)), dimnames = list(NULL, v)));
+    }
+    f <- factor(col);
+    if (nlevels(f) < 2) return(NULL);
+    m <- model.matrix(~ f, contrasts.arg = list(f = "contr.sum"))[, -1, drop = FALSE];
+    colnames(m) <- paste0(v, seq_len(ncol(m)));
+    m
+  }));
+  if (is.null(X)) return(x);
+  design <- model.matrix(~ factor(meta[[grp]]));
+  if (!is.null(limma::nonEstimable(cbind(design, X)))) {
+    num <- Filter(function(v) !isTRUE(unname(dataSet$cont.inx)[match(v, colnames(meta))]) &&
+                    !anyNA(suppressWarnings(as.numeric(as.character(meta[[v]])))), dataSet$qc.batch);
+    stop(paste(dataSet$qc.batch, collapse = ", "), " cannot be separated from the ", grp,
+         " groups, so removing it would remove the group differences too.",
+         if (length(num)) paste0(" ", paste(num, collapse = ", "), " holds numbers but is used as categories: ",
+                                 "set its type to continuous in the metadata table on the Data Quality Check page."));
+  }
+  x[, ok] <- limma::removeBatchEffect(x[, ok, drop = FALSE], covariates = X, design = design);
+  attr(x, "unadjusted") <- rownames(all.meta)[!ok];
+  x
+}
+
+.qc.plot.view <- function(dataSet, imgNm) {
+  if (is.null(dataSet$qc.batch) || !grepl("norm", imgNm)) return(dataSet);
+  # shortcut: a metadata or sample edit after the choice can make it invalid; the plots then show the data as is
+  adj <- tryCatch(.qc.remove.metas(dataSet), error = function(e) NULL);
+  if (!is.null(adj)) dataSet$data.norm <- `attr<-`(adj, "unadjusted", NULL);
+  dataSet
 }
 
 # Per-sample QC plots (MA overview, CV) get unreadable and slow on datasets with
@@ -694,6 +783,7 @@ PlotMissingPerSample <- function(fileName, imgNm, dpi, format){
 # Sample correlation heatmap
 PlotSampleCorr <- function(fileName, imgNm, dpi, format, method = "pearson"){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   qc.sample.corr.json(dataSet, imgNm, method = method);
   return("NA");
 }
@@ -701,6 +791,7 @@ PlotSampleCorr <- function(fileName, imgNm, dpi, format, method = "pearson"){
 # Sample distance dendrogram
 PlotSampleDendro <- function(fileName, imgNm, dpi, format, method = "correlation", linkage = "complete"){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   qc.sample.dendro(as.matrix(dataSet$data.norm), imgNm, dpi, format, interactive = FALSE, method = method, linkage = linkage, meta = dataSet$meta.info);
   return("NA");
 }
@@ -1809,6 +1900,7 @@ qc.sample.corr.json <- function(dataSet, imgNm, method = "pearson") {
 
 PlotDataDensity <- function(fileName, imgNm, dpi,format){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgNm);
   res <- qc.density(dataSet, imgNm, dpi, format, FALSE);
   return(res);
 }
@@ -2038,6 +2130,7 @@ DrawPaLibSize <- function(pd, imgNm, dpi=96, format="png"){
 
 PlotDataMeanStd <- function(fileName, imgName, dpi, format){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgName);
   if(grepl("_norm", imgName)){
     res <- qc.meanstd(dataSet$data.norm, imgName, dpi, format);
   }else{
@@ -2167,6 +2260,7 @@ rowV = function(x, mean, ...) {
 
 PlotDataPCA <- function(fileName, imgName, dpi, format){
   dataSet <- readDataset(fileName);
+  dataSet <- .qc.plot.view(dataSet, imgName);
 
   if(grepl("_norm", imgName)){
     qc.pcaplot(dataSet, dataSet$data.norm, imgName, dpi, format, F);
@@ -2862,8 +2956,10 @@ SummarizeQC <- function(fileName, imgNameBase, threshold = 0.1) {
 
   if (grepl("norm", imgNameBase)) {
     data <- dataSet$data.norm
+    meta <- dataSet$meta.info
   } else {
     data <- .get.annotated.data()
+    meta <- if (is.null(dataSet$meta.info.runs)) dataSet$meta.info else dataSet$meta.info.runs   # the runs, before AverageTechReps
   }
 
   ## --- basic per-sample metrics ---
@@ -2903,8 +2999,8 @@ SummarizeQC <- function(fileName, imgNameBase, threshold = 0.1) {
   distance_matrix <- as.dist((1 - pearson_corr) / 2)  # 0..1
   dist_mat <- as.matrix(distance_matrix)
 
-  group_info <- dataSet$meta.info[, 1]
-  names(group_info) <- rownames(dataSet$meta.info)
+  group_info <- meta[, 1]
+  names(group_info) <- rownames(meta)
 
   mean_distances <- sapply(colnames(data), function(sample) {
     sample_group <- group_info[sample]

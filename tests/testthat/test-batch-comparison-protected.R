@@ -50,6 +50,18 @@ test_that("each study is tested on its own values, not on the table ComBat corre
     suppressMessages(capture.output(pa(".multiCovariateRegression")(ds, "group", "A", "anova", "NA", "NA", FALSE, TRUE, TRUE)))
     own <- limma::topTable(limma::eBayes(limma::lmFit(X, model.matrix(~group, meta))), coef = 2, number = Inf, sort.by = "none")
     expect_equal(seen$comp.res[rownames(own), "P.Value"], own$P.Value, tolerance = 1e-8)
+    expect_length(seen$de.adj, 0)   # the report's "Covariates" line reads de.adj
+    expect_identical(names(seen$comp.res.list), "B-A")   # two groups, "All contrasts": named like the one contrast, not "logFC"
+
+    ds$meta.info$batch <- factor(rep(c("b1", "b2"), each = n / 2))
+    ds$disc.inx <- c(group = TRUE, batch = TRUE); ds$cont.inx <- c(group = FALSE, batch = FALSE)
+    suppressMessages(capture.output(pa(".multiCovariateRegression")(ds, "group", "A", "anova", "NA", "batch", FALSE, TRUE, TRUE)))
+    expect_identical(seen$de.adj, "batch")
+
+    # a sample with no batch recorded is left out; its emptied "NA" level must not stay in the design
+    ds$meta.info$batch <- factor(replace(as.character(ds$meta.info$batch), 1, "NA"), levels = c("b1", "NA", "b2"))
+    suppressMessages(capture.output(pa(".multiCovariateRegression")(ds, "group", "A", "anova", "NA", "batch", FALSE, TRUE, TRUE)))
+    expect_equal(dim(seen$design), c(n - 1, 3))
   })
 })
 

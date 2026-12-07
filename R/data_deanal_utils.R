@@ -80,6 +80,7 @@ SetSelectedMetaInfo <- function(dataName="", meta0, meta1, block1){
 PerformDEAnal<-function (dataName="", anal.type = "default", par1 = NULL, par2 = NULL, nested.opt = "intonly", robustTrend=F){
 
   dataSet <- readDataset(dataName);
+  dataSet$de.adj <- NULL;  # no covariates in this model; a covariate run before it set them
   paramSet <- readSet(paramSet, "paramSet");
 
   #msg("[DE] PerformDEAnal entry: data=", dataName, " anal.type=", anal.type, " par1=", par1, " par2=", par2)
@@ -1822,7 +1823,7 @@ MultiCovariateRegression <- function(fileName,
   rmidx <-which(apply(covariates, 1, function(x) "NA" %in% x))
   
   if(length(rmidx)>0){
-    covariates <- covariates[-rmidx,,drop=F];
+    covariates <- droplevels(covariates[-rmidx,,drop=F]);  # an "NA" level left empty would be a zero column in the design
     dataSet$rmidx <- rmidx;
   }
   feature_table <- feature_table[,colnames(feature_table) %in% rownames(covariates)];
@@ -1911,6 +1912,21 @@ MultiCovariateRegression <- function(fileName,
       return(0)
     }
 
+    # A covariate that repeats another term (a per-sample number read as categories, a batch inside the
+    # primary groups) leaves coefficients that cannot be estimated: say which one, and the fix.
+    ne <- limma::nonEstimable(design);
+    if (!is.null(ne)) {
+      hit <- Filter(function(v) any(startsWith(ne, v)), setdiff(vars, analysis.var));
+      num <- Filter(function(v) is.factor(covariates[[v]]) && !anyNA(suppressWarnings(as.numeric(as.character(covariates[[v]])))), hit);
+      msgSet$current.msg <- paste0("Error: the model cannot be estimated: ",
+        if (length(hit)) paste0(paste(hit, collapse = ", "), " repeats information already in the other terms") else "the design is not of full rank",
+        " (", length(ne), " coefficient(s) not estimable). ",
+        if (length(num)) paste0(paste(num, collapse = ", "), " holds numbers but is used as categories: set its type to continuous in the metadata table on the Data Quality Check page, then run again.")
+        else "Remove that covariate, or keep it only as the blocking factor.");
+      saveSet(msgSet, "msgSet");
+      return(0)
+    }
+
     cat("DEBUG: Building contrast matrix\n");
     cat("DEBUG: contrast =", contrast, "\n");
     cat("DEBUG: ref =", ref, "\n");
@@ -1994,7 +2010,9 @@ MultiCovariateRegression <- function(fileName,
     if(contrast != "anova"){
       colnames(rest)[1] <- myargs[[1]];
       grp.nms<-c(ref,contrast)
-      
+
+    } else if(ncol(contrast.matrix) == 1){
+      colnames(rest)[1] <- myargs[[1]];  # two groups: topTable names the one contrast just "logFC"
     }
     #for meta-anal or when using covariate-adjusted data
     if(internal || (useBatchCorrected && !is.null(dataSet$covariate.adjusted) && dataSet$covariate.adjusted)){
@@ -2006,7 +2024,7 @@ MultiCovariateRegression <- function(fileName,
         contrast.matrix.noadj <- do.call(makeContrasts, myargs.noadj);
 
         # Use original unadjusted data for comparison
-        feature_table.noadj <- dataSet$data.norm;
+        feature_table.noadj <- dataSet$data.norm[, rownames(covariates), drop = FALSE];  # the samples in the design
 
         fit.noadj <- lmFit(feature_table.noadj, design.noadj)
         fit.noadj <- contrasts.fit(fit.noadj, contrast.matrix.noadj);
@@ -2077,13 +2095,7 @@ MultiCovariateRegression <- function(fileName,
   dataSet$pval <- 0.05;
   dataSet$fc.val <- 1;
   dataSet$analysis.var <- analysis.var;
-  dataSet$de.adj <- adj.factors;
-
-  if(all(adj.factors != "NA")){
-    dataSet$de.adj <- "NA"
-  }else{
-    dataSet$de.adj <- adj.factors;
-  }
+  dataSet$de.adj <- setdiff(adj.factors, c("NA", analysis.var));  # the covariates in the model, for the report
 
   cat("DEBUG [.multiCovariateRegression]: About to RegisterData\n");
   RegisterData(dataSet);

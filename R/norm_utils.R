@@ -120,6 +120,7 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
   # Apply sample normalization (row-wise) if specified
   if (!is.null(sampleNormOpt) && sampleNormOpt != "none" && sampleNormOpt != "NA") {
     data <- ApplySampleNormalization(data, sampleNormOpt, sampleNormParam)
+    msgSet <- readSet(msgSet, "msgSet")   # it saved its message; the copy read above would overwrite it
     paramSet$sample.norm.opt <- sampleNormOpt
     paramSet$sample.norm.param <- sampleNormParam
     saveSet(paramSet, "paramSet")
@@ -278,6 +279,60 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
   saveSet(msgSet,   "msgSet")
   saveSet(paramSet, "paramSet")
   return(RegisterData(dataSet))
+}
+
+#' Average technical replicates, after normalization and imputation: the runs sharing a value of `by` become one
+#' sample, so every later step tests and shows the samples, not the runs (a mixed model of the runs gives the same
+#' test on balanced data). by = "NA" puts the runs back; call it before normalizing again, which selects the runs
+#' by the metadata rows.
+AverageTechReps <- function(dataName = "", by = "NA") {
+  dataSet <- readDataset(dataName);
+  if (!is.null(dataSet$meta.info.runs)) {
+    dataSet$meta.info <- dataSet$meta.info.runs;
+    dataSet$data.norm <- ov_qs_read("data.missed.qs");   # the imputed runs, saved by ImputeMissingVar
+    dataSet$meta.info.runs <- dataSet$tech.rep <- NULL;
+    paramSet <- readSet(paramSet, "paramSet"); paramSet$tech.rep <- NULL; saveSet(paramSet, "paramSet");
+    if (by %in% c("NA", "")) return(RegisterData(dataSet));
+  }
+  if (by %in% c("NA", "")) return(1);
+  msgSet <- readSet(msgSet, "msgSet");
+  fail <- function(m) { msgSet$current.msg <- m; saveSet(msgSet, "msgSet"); 0 }
+  meta <- dataSet$meta.info;
+  if (!by %in% colnames(meta)) return(fail(paste0(by, " is not in the metadata.")));
+  x <- as.matrix(dataSet$data.norm);
+  meta <- meta[colnames(x), , drop = FALSE];
+  key <- as.character(meta[[by]]);
+  none <- is.na(key) | key %in% c("", "NA");
+  key[none] <- colnames(x)[none];   # a run with no value stays a sample of its own
+  if (!anyDuplicated(key)) return(fail(paste0("Each run has its own ", by, " value, so no runs are averaged.")));
+  if (length(unique(key)) < 2) return(fail(paste0("All runs have the same ", by, " value: averaging would leave one sample.")));
+  differs <- vapply(meta, function(v) tapply(as.character(v), key, function(u) length(unique(u)) > 1), logical(length(unique(key))));
+  grp <- colnames(meta)[1];
+  if (any(differs[, grp])) return(fail(paste0("The runs of ", by, " ", rownames(differs)[differs[, grp]][1], " are in different ",
+    grp, " groups, so they are not technical replicates of one sample. Choose the column naming the sample each run measured.")));
+  first <- !duplicated(key);
+  smp <- meta[first, , drop = FALSE];
+  rownames(smp) <- key[first];
+  blank <- setdiff(colnames(differs)[colSums(differs) > 0], by);
+  for (v in blank) {   # no single value for the sample
+    val <- as.character(smp[[v]]); val[differs[rownames(smp), v]] <- "NA";
+    smp[[v]] <- if (is.factor(smp[[v]])) factor(val) else val;
+  }
+  smp[] <- lapply(smp, function(v) if (is.factor(v)) droplevels(v) else v);
+  if (all(table(as.character(smp[[grp]])) < 2)) return(fail(paste0("Averaging by ", by, " leaves one sample per ", grp,
+    " group, so the variation between samples could not be estimated.")));
+  dataSet$meta.info.runs <- dataSet$meta.info;
+  dataSet$meta.info <- smp;
+  dataSet$data.norm <- limma::avearrays(x, key)[, rownames(smp), drop = FALSE];   # missing values left out of the mean
+  dataSet$tech.rep <- by;
+  paramSet <- readSet(paramSet, "paramSet");
+  paramSet$tech.rep <- paste0(by, " (", ncol(x), " runs into ", nrow(smp), " samples)");   # for the report
+  saveSet(paramSet, "paramSet");
+  msgSet$current.msg <- paste0("The runs were averaged by ", by, ": ", ncol(x), " runs into ", nrow(smp),
+    " samples. The plots below and all analyses use the samples.",
+    if (length(blank)) paste0(" ", paste(blank, collapse = ", "), " differs between the runs of some samples and is NA for them."));
+  saveSet(msgSet, "msgSet");
+  return(RegisterData(dataSet));
 }
 
 
@@ -2947,13 +3002,14 @@ SampleNorm_Specific <- function(data, paramSet, sampleNormParam = "__manual__") 
   if (is.null(norm_vec) && !is.null(meta)) {
     sample_names <- colnames(data)
     
-    meta_sample_col <- if ("Sample" %in% colnames(meta)) "Sample" else NULL
-    meta_sample_names <- if (!is.null(meta_sample_col)) meta[[meta_sample_col]] else rownames(meta)
+    # the sample names are the metadata's row names; a "Sample" column is used only when they are not
+    # (it can be a grouping, e.g. the biological sample shared by technical replicates)
+    meta_sample_names <- if (all(sample_names %in% rownames(meta)) || !("Sample" %in% colnames(meta))) rownames(meta) else meta[["Sample"]]
 
     if (!is.null(sampleNormParam) && sampleNormParam != "" && sampleNormParam != "__manual__" && sampleNormParam %in% colnames(meta)) {
       norm_col_name <- sampleNormParam
       raw_norm_vals <- meta[[norm_col_name]][match(sample_names, meta_sample_names)]
-      norm_vec <- suppressWarnings(as.numeric(raw_norm_vals))
+      norm_vec <- suppressWarnings(as.numeric(as.character(raw_norm_vals)))   # metadata columns are factors: their values, not their level codes
       if (all(is.na(norm_vec)) && any(!is.na(raw_norm_vals))) {
         message <- paste0("[Sample Norm] Sample-specific normalization: Metadata column '", norm_col_name,
                           "' is not numeric and cannot be used as scaling factors. Using default (no normalization).")
