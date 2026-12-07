@@ -345,6 +345,22 @@ ImputeMissingVar <- function(dataName="", method="min", min.obs.per.group=2, inp
   list(low = low, high = high)
 }
 
+# Features with at least half of one group's values (runs, before any averaging) on a detection limit: their fold
+# changes rest on imputed values, one expected value per cell, which vary less than measured ones (a null
+# simulation at 3 vs 3 gave 6-7% false positives at p < 0.05). cls: the comparison groups of the samples named smp.
+.limitHits <- function(dataSet, ids, cls, smp) {
+  if (is.null(dataSet$lod) || !length(ids)) return(character(0));
+  runs.meta <- if (is.null(dataSet$meta.info.runs)) dataSet$meta.info else dataSet$meta.info.runs;
+  runs <- rownames(runs.meta);
+  key <- if (is.null(dataSet$tech.rep)) runs else .techRepKey(runs.meta, dataSet$tech.rep);
+  grp <- as.character(cls)[match(key, smp)];
+  cens <- .censoredCells(dataSet$lod, matrix(0, length(ids), length(runs), dimnames = list(ids, runs)));   # reads only its names
+  if (is.character(cens)) return(character(0));
+  at <- cens$low | cens$high;
+  frac <- vapply(unique(grp[!is.na(grp)]), function(g) rowMeans(at[, which(grp == g), drop = FALSE]), numeric(length(ids)));
+  ids[rowSums(matrix(frac, nrow = length(ids)) >= 0.5) > 0];
+}
+
 # Two-sided censored imputation. Per protein, a normal fit that treats values below the LLOD and
 # above the ULOD as censored (Tobit; by group when every group has 2+ values inside the limits);
 # each censored cell gets its expected value beyond the limit, a cell missing for another reason

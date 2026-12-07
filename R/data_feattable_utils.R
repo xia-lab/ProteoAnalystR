@@ -641,6 +641,7 @@ dataSet$comp.res <- rbind(resTable, other)
                         "_Significant_features.csv")
   {
     feat_ids <- rownames(dataSet$comp.res)
+    at.lim <- .limitHits(dataSet, feat_ids, cls, colnames(data))
     if (is_phospho) {
       write.csv(cbind(FeatureID = feat_ids, dataSet$comp.res),
                 file = output_file, row.names = FALSE)
@@ -650,8 +651,9 @@ dataSet$comp.res <- rbind(resTable, other)
         error = function(e) data.frame(symbol = rep(NA_character_, length(feat_ids)),
                                        name   = rep(NA_character_, length(feat_ids)))
       )
-      write.csv(cbind(FeatureID = feat_ids, Symbol = anot$symbol, Name = anot$name, dataSet$comp.res),
-                file = output_file, row.names = FALSE)
+      out <- cbind(FeatureID = feat_ids, Symbol = anot$symbol, Name = anot$name, dataSet$comp.res)
+      if (!is.null(dataSet$lod)) out$AtDetectionLimit <- feat_ids %in% at.lim   # half of a group at a limit
+      write.csv(out, file = output_file, row.names = FALSE)
     }
   }
 
@@ -661,7 +663,12 @@ dataSet$comp.res <- rbind(resTable, other)
   dataSet$pval <- p.lvl;
   dataSet$fc.val <- fc.lvl;
   dataSet$comp.res.filename <- filename;
+  dataSet$limit.hits <- intersect(rownames(resTable), at.lim);   # significant ones, for the note and the report
+  lim.note <- if (length(dataSet$limit.hits)) paste0(length(dataSet$limit.hits), " of the ", de.Num,
+    " significant features have at least half of one group's values at a detection limit (LLOD/ULOD). Their fold ",
+    "changes rest on imputed values, and their p-values may be somewhat optimistic: check their raw values ",
+    "(AtDetectionLimit column in the significant-features table).") else "";
   res <- RegisterData(dataSet);
   saveSet(paramSet, "paramSet");
-  return(c(output_file, de.Num, geneList, total, up, down, non.de.Num));
+  return(c(output_file, de.Num, geneList, total, up, down, non.de.Num, lim.note));
 }

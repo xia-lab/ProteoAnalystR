@@ -345,7 +345,10 @@
     .pa_line("Significance", sig.line),
     .pa_line("Fold-change threshold (log2)", fc),
     .pa_line("p-value columns in results", paste0(pcol, " (raw), ", apcol, " (BH-FDR)")),
-    .pa_line("Significant features", updown))
+    .pa_line("Significant features", updown),
+    if (length(dataSet$limit.hits))
+      .pa_line("At a detection limit", paste0(length(dataSet$limit.hits), " significant features have at least half of one group's ",
+        "values at the LLOD/ULOD; their p-values may be somewhat optimistic (AtDetectionLimit column)")))
 }
 
 ## ---- Functional enrichment (ORA) ---------------------------------------

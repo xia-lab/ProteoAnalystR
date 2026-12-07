@@ -281,6 +281,14 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
   return(RegisterData(dataSet))
 }
 
+# The sample each run belongs to: its `by` value, or its own name when it has none (a sample of its own)
+.techRepKey <- function(meta, by) {
+  key <- as.character(meta[[by]]);
+  none <- is.na(key) | key %in% c("", "NA");
+  key[none] <- rownames(meta)[none];
+  key
+}
+
 #' Average technical replicates, after normalization and imputation: the runs sharing a value of `by` become one
 #' sample, so every later step tests and shows the samples, not the runs (a mixed model of the runs gives the same
 #' test on balanced data). by = "NA" puts the runs back; call it before normalizing again, which selects the runs
@@ -301,9 +309,7 @@ AverageTechReps <- function(dataName = "", by = "NA") {
   if (!by %in% colnames(meta)) return(fail(paste0(by, " is not in the metadata.")));
   x <- as.matrix(dataSet$data.norm);
   meta <- meta[colnames(x), , drop = FALSE];
-  key <- as.character(meta[[by]]);
-  none <- is.na(key) | key %in% c("", "NA");
-  key[none] <- colnames(x)[none];   # a run with no value stays a sample of its own
+  key <- .techRepKey(meta, by);
   if (!anyDuplicated(key)) return(fail(paste0("Each run has its own ", by, " value, so no runs are averaged.")));
   if (length(unique(key)) < 2) return(fail(paste0("All runs have the same ", by, " value: averaging would leave one sample.")));
   differs <- vapply(meta, function(v) tapply(as.character(v), key, function(u) length(unique(u)) > 1), logical(length(unique(key))));

@@ -69,3 +69,21 @@ test_that("sample-specific factors divide by a metadata column's values, matched
   out <- e$SampleNorm_Specific(dat, list(meta.info = meta), "TotalProtein")$data
   expect_equal(unname(out[1, ]), c(4, 8, 3, 4))
 })
+
+test_that("hits with half of one group's runs on a limit are flagged, counted over the runs of averaged samples", {
+  in.workdir({
+    runs <- paste0("r", 1:8)
+    raw <- rbind(P1 = c(1, 1, 1, 5, 5, 5, 5, 5),    # A: 3 of 4 runs at the LLOD -> flagged
+                 P2 = c(1, 5, 5, 5, 5, 5, 5, 5),    # A: 1 of 4 -> not
+                 P3 = c(5, 5, 5, 5, 9, 9, 6, 6))    # B: 2 of 4 at the ULOD -> flagged
+    colnames(raw) <- runs
+    pa("ov_qs_save")(raw, "data.anot.qs")
+    lod <- cbind(LLOD = c(1, 1, 1), ULOD = c(9, 9, 9)); rownames(lod) <- rownames(raw)
+    meta <- data.frame(Group = rep(c("A", "B"), each = 4), Sample = rep(c("a1", "a2", "b1", "b2"), each = 2), row.names = runs)
+    hits <- pa(".limitHits")
+    expect_equal(hits(list(lod = lod, meta.info = meta), rownames(raw), meta$Group, runs), c("P1", "P3"))
+    avg <- list(lod = lod, meta.info = meta[c(1, 3, 5, 7), ], meta.info.runs = meta, tech.rep = "Sample")
+    expect_equal(hits(avg, rownames(raw), c("A", "A", "B", "B"), c("a1", "a2", "b1", "b2")), c("P1", "P3"))
+    expect_equal(hits(list(meta.info = meta), rownames(raw), meta$Group, runs), character(0))   # no limits uploaded
+  })
+})

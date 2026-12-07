@@ -65,3 +65,31 @@ test_that("after averaging, the raw QC summary still pairs the runs with their g
     expect_equal(rownames(ds$meta.info), paste0("s", 1:4))    # still averaged
   })
 })
+
+test_that("the Normalization page's before plots show the filtered runs, on log2 when the normalized values are", {
+  in.workdir({
+    runs <- paste0("r", 1:12)
+    meta <- data.frame(Group = factor(rep(c("A", "A", "B", "B"), 3)), Sample = factor(rep(paste0("s", 1:4), 3)), row.names = runs)
+    set.seed(1)
+    x <- matrix(rnorm(5 * 12, 10), 5, 12, dimnames = list(paste0("p", 1:5), runs))
+    raw <- 2^x; raw[1, 1] <- 0
+    pa("saveSet")(list(on.public.web = TRUE, mdata.all = list(), anal.type = "onedata"), "paramSet")
+    pa("saveSet")(list(current.msg = ""), "msgSet")
+    assign("dataSets", list(), envir = globalenv())
+    pa("ov_qs_save")(as.data.frame(x), "data.missed.qs")
+    pa("ov_qs_save")(raw, "data.anot.qs")
+    pa("RegisterData")(list(name = "d.txt", data.norm = as.data.frame(x), meta.info = meta))
+    expect_equal(pa("AverageTechReps")("d.txt", "Sample"), 1)
+    view <- pa(".qc.plot.view")
+
+    b <- view(pa("readDataset")("d.txt"), "qc_norm_before_boxplot_0_")
+    expect_equal(b$data.norm[-1], x[-1])                     # log2, as the normalized values
+    expect_true(is.na(b$data.norm[1, 1]))                    # a zero is no value on the log scale
+    expect_equal(rownames(b$meta.info), runs)                # the runs, not the averaged samples
+    a <- view(pa("readDataset")("d.txt"), "qc_norm_boxplot_0_")
+    expect_equal(colnames(a$data.norm), paste0("s", 1:4))    # after: untouched
+
+    pa("ov_qs_save")(x, "data.anot.qs")                      # already log2 before normalization
+    expect_equal(view(pa("readDataset")("d.txt"), "qc_norm_before_pca_0_")$data.norm, x)
+  })
+})

@@ -120,10 +120,23 @@ SetQcBatchView <- function(dataName, metas) {
 }
 
 .qc.plot.view <- function(dataSet, imgNm) {
+  if (grepl("norm_before", imgNm)) return(.qc.before.view(dataSet));
   if (is.null(dataSet$qc.batch) || !grepl("norm", imgNm)) return(dataSet);
   # shortcut: a metadata or sample edit after the choice can make it invalid; the plots then show the data as is
   adj <- tryCatch(.qc.remove.metas(dataSet), error = function(e) NULL);
   if (!is.null(adj)) dataSet$data.norm <- `attr<-`(adj, "unadjusted", NULL);
+  dataSet
+}
+
+# The Normalization page's "before" plots (image names qc_norm_before_*): the filtered values normalization started from
+# (data.anot.qs, saved by PerformNormalization), one column per run, log2-transformed when the normalized values are on a
+# log scale (the range test of meta_proc.R) and they are not, so that before and after differ by the normalization alone
+.qc.before.view <- function(dataSet) {
+  x <- coerce.numeric.matrix(.get.annotated.data());
+  on.log <- function(m) { v <- m[is.finite(m)]; length(v) > 0 && min(v) > -50 && max(v) < 50 }
+  if (on.log(as.matrix(dataSet$data.norm)) && !on.log(x)) { x[x <= 0] <- NA; x <- log2(x) }
+  dataSet$data.norm <- x;
+  if (!is.null(dataSet$meta.info.runs)) dataSet$meta.info <- dataSet$meta.info.runs;   # the runs, before AverageTechReps
   dataSet
 }
 
