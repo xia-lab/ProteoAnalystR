@@ -1143,6 +1143,17 @@ GetCIs <- function(data, param=F){
   return(ci);
 }
 
+# The interval of model i as "0.869-0.945". GetCIs returns a 2 x n matrix (lower, upper), so indexing it as a vector gave one unrounded number, and for the second
+# model on it was not even that model's.
+AucCiText <- function(ci, i){
+  if(is.null(ci) || length(i) != 1 || is.na(i)) return("N/A");
+  if(is.matrix(ci) && nrow(ci) == 2){
+    if(i > ncol(ci) || any(!is.finite(ci[, i]))) return("N/A");
+    return(sprintf("%.3f-%.3f", ci[1, i], ci[2, i]));
+  }
+  if(i > length(ci)) "N/A" else as.character(ci[[i]]);
+}
+
 #'Calculate T-test p-values for ROC
 #'@param data Feature matrix (samples x features)
 #'@param cls Class labels
@@ -3959,7 +3970,7 @@ PlotROC <- function(dataName = "", imgName, format="png", dpi=default.dpi, mdl.i
     preds <- ROCR::prediction(analSet$multiROC$pred.cv[[mdl.inx]], analSet$multiROC$true.cv,
                               label.ordering = GetLabelOrdering(analSet$multiROC$true.cv));
     auroc <- round(analSet$multiROC$auc.vec[mdl.inx],3);
-    auc.ci <- analSet$multiROC$auc.ci[mdl.inx];
+    auc.ci <- AucCiText(analSet$multiROC$auc.ci, mdl.inx);
     perf <- ROCR::performance(preds, "tpr", "fpr");
     perf.avg <- ComputeAverageCurve(perf, avg.method);
     y.all <- perf.avg@y.values[[1]];
@@ -4139,7 +4150,7 @@ PlotROCTest<-function(dataName = "", imgName, format="png", dpi=default.dpi, mdl
     
     vals <- sprintf("%-8s", vals);
     
-    cis <- analSet$multiROC$auc.ci;
+    cis <- vapply(seq_along(preds), function(i) AucCiText(analSet$multiROC$auc.ci, i), character(1));
     cis <- c("CI", cis);
     legends <- paste(feats, vals, cis, sep="");
 
@@ -4153,7 +4164,7 @@ PlotROCTest<-function(dataName = "", imgName, format="png", dpi=default.dpi, mdl
     preds <- ROCR::prediction(analSet$ROCtest$pred.cv[[mdl.inx]], analSet$ROCtest$true.cv,
                               label.ordering = GetLabelOrdering(analSet$ROCtest$true.cv));
     auroc <- round(analSet$ROCtest$auc.vec[mdl.inx],3);
-    auc.ci <- analSet$ROCtest$auc.ci[mdl.inx];
+    auc.ci <- AucCiText(analSet$ROCtest$auc.ci, mdl.inx);
     perf <- ROCR::performance(preds, "tpr", "fpr");
     perf.avg <- ComputeAverageCurve(perf, avg.method);
     y.all <- perf.avg@y.values[[1]];
@@ -4189,7 +4200,7 @@ PlotROCTest<-function(dataName = "", imgName, format="png", dpi=default.dpi, mdl
     preds <- ROCR::prediction(analSet$ROCtest$pred.cv, analSet$ROCtest$true.cv,
                               label.ordering = GetLabelOrdering(analSet$ROCtest$true.cv));
     auroc <- round(analSet$ROCtest$auc.vec[1],3)
-    auc.ci <- analSet$ROCtest$auc.ci;
+    auc.ci <- AucCiText(analSet$ROCtest$auc.ci, 1);
 
     perf <- ROCR::performance(preds, "tpr", "fpr");
     perf.avg <- ComputeAverageCurve(perf, avg.method);
